@@ -12,6 +12,7 @@ import {
 	obj,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	reportError,
 	SessionId,
 	ShareList,
 	type ShareRow,
@@ -28,6 +29,7 @@ import {
 	Things,
 } from "@earendil-works/pi-roam/v1/server";
 import { NowParts, ownAdmin, Ultimates } from "../agent/contract.server.ts";
+import { prepareMacGuard } from "../shared/mac-build.ts";
 import { SetupNow } from "./contract.ts";
 import { serveFound } from "./machine.ts";
 import { setupPlugin } from "./plugin.ts";
@@ -47,6 +49,14 @@ export default defineFacet((host) => {
 	serveStore(host);
 	/** One at a time: a setup still running would give Ultimate's session its power again after an undo. */
 	const alone = inTurn();
+	// The installer must still be able to revoke Admin after a failed build or a macOS upgrade.
+	try {
+		prepareMacGuard();
+	} catch (error) {
+		reportError("Ultimate setup paused until the Mac resource guard is available", error);
+		return serveInstaller(host, alone, error);
+	}
+	serveInstaller(host, alone);
 	serveAdmins(host);
 	serveSetup(host, alone);
 	serveProjectSetup(host, alone);
@@ -118,6 +128,27 @@ function serveAdmins(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
+function serveInstaller(host: FacetHost<PiRoamPrincipal>, alone: Alone, failure?: unknown): void {
+	contribute(host, setupPlugin.id("installer"), (self) => {
+		const runtime = self.registry(ServerRuntime);
+		// The installer's, over the data folder's socket, which only programs of this Pi's own user reach.
+		self.contribute(ServerCommands, {
+			name: "ultimate-setup",
+			run: async (ctx, args) => {
+				const wrong = checkValue(Args, args);
+				if (wrong !== undefined) throw new Error(`ultimate-setup: ${wrong}`);
+				const { undo: isUndo } = args as Static<typeof Args>;
+				if (!isUndo && failure !== undefined) throw failure;
+				const { host } = runtime.value;
+				await alone(() => host.root((root) => (isUndo ? undo(host, root) : redo(root)), ctx));
+				// Whether Claude Code's plugin is to stay without ours: sessions may use its models.
+				const claude = isUndo && (await host.root(usesClaude, ctx));
+				return { undone: isUndo, claude };
+			},
+		});
+	});
+}
+
 function serveSetup(host: FacetHost<PiRoamPrincipal>, alone: Alone): void {
 	// Whose agents are Admin of all of this Pi: one that lost it gets it back at once.
 	contribute(host, setupPlugin.id("admins-kept"), (self) => {
@@ -159,20 +190,6 @@ function serveSetup(host: FacetHost<PiRoamPrincipal>, alone: Alone): void {
 		self.on(due, pass);
 		// A project waits for its repository until `ultimate.branches` runs.
 		self.on(self.registry(ThingKinds), pass);
-		// The installer's, over the data folder's socket, which only programs of this Pi's own user reach.
-		self.contribute(ServerCommands, {
-			name: "ultimate-setup",
-			run: async (ctx, args) => {
-				const wrong = checkValue(Args, args);
-				if (wrong !== undefined) throw new Error(`ultimate-setup: ${wrong}`);
-				const { undo: isUndo } = args as Static<typeof Args>;
-				const { host } = runtime.value;
-				await alone(() => host.root((root) => (isUndo ? undo(host, root) : redo(root)), ctx));
-				// Whether Claude Code's plugin is to stay without ours: sessions may use its models.
-				const claude = isUndo && (await host.root(usesClaude, ctx));
-				return { undone: isUndo, claude };
-			},
-		});
 		self.contribute(NowParts, {
 			name: setupPlugin.name,
 			lines: async (session: SessionId, ctx) => [

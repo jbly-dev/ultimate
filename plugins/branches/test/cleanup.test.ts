@@ -154,7 +154,7 @@ describe("a cleanup's steps", () => {
 		row = { ...row, session: session as SessionId };
 		const launch = async (id: string, command: string) => {
 			const watch = macSession(id);
-			assert.ok(watch, "Build the native helper first: scripts/mac-guard");
+			assert.ok(watch, "Darwin must enable the guard automatically");
 			const job = await watch.enter();
 			try {
 				const shell = spawn("bash", ["-c", job.prefix + command], {
@@ -181,10 +181,11 @@ describe("a cleanup's steps", () => {
 			await endLeftovers(another);
 		});
 		const other = Number(await launch(another, server));
+		mkdirSync(join(base, "ultimate-roam"));
 		const ours = (
 			await launch(
 				session,
-				`(nohup bash -c 'trap "" TERM; cd /; exec sleep 30' </dev/null >/dev/null 2>&1 & echo $!); ${server}
+				`(nohup bash -c 'trap "" TERM; cd /; exec sleep 30' </dev/null >"${base}/ultimate-roam/mac-guard-v2.log" 2>&1 & echo $!); ${server}
 node -e 'const p=require("node:child_process").spawn("sleep",["30"],{env:{},detached:true,stdio:"ignore"});p.unref();console.log(p.pid)'`,
 			)
 		)
@@ -247,7 +248,15 @@ process.stdin.resume().once("end",()=>child.kill());
 		);
 		const nested = await protectedJob(`node --require path "${bin}/pi-roam"`);
 		assert.equal(nested.length, 2);
-		const people = [...terminal, ...nested];
+		// A custom launcher without Pi in its name holds the actual cache directory. A similarly named log above isn't that marker.
+		const marked = await protectedJob(`node -e '
+require("node:fs").openSync(require("node:os").homedir()+"/.cache/ultimate-roam/mac-guard-v2", "r");
+const child = require("node:child_process").spawn("sleep", ["30"], {detached:true, stdio:"ignore"});
+console.log(child.pid);
+process.stdin.resume().once("end",()=>child.kill());
+'`);
+		assert.equal(marked.length, 2);
+		const people = [...terminal, ...nested, ...marked];
 		const alive = (pid: number) =>
 			spawnSync("ps", ["-p", String(pid), "-o", "state="], { encoding: "utf8" })
 				.stdout.trim()

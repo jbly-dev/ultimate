@@ -8,7 +8,7 @@ the repository, checks what comes back, lands it once your checks pass, and reme
 
 ## This Mac fork
 
-For the full suite on an existing Pi, use **Settings → Plugins → Add plugin** with `https://github.com/jbly-dev/ultimate@mac-resource-guards`. Read [permissions, removal and the optional Mac watchdog](scripts/git-plugins.md) first. This development branch is `mac-resource-guards-source`; the installers below are for the upstream release.
+For the full suite on an existing Pi, use **Settings → Plugins → Add plugin** with `https://github.com/jbly-dev/ultimate@mac-resource-guards`. Read [permissions, removal and the automatic Mac watchdog](scripts/git-plugins.md) first. This development branch is `mac-resource-guards-source`; the installers below are for the upstream release.
 
 ## Install
 
@@ -184,7 +184,7 @@ They work on any Pi Roam, also with the core switched off.
   - The message box takes files of up to 25 MB, and an upload is cut off after 5 minutes.
 - **Landing is an agreement, not a wall.** An agent that runs commands on your machine could write to your branch directly, past the checks.
 - **On Linux with systemd the kernel ends a command that uses too much memory, not the whole Pi.** The commands of one session together may use 40 % of the machine's memory, at least 4 GB; so may each
-  check, setup command and background test. Several at that size at once can still fill the machine. On a Mac an [optional native watchdog](plugins/crew/README.md#native-mac-watchdog-optional) offers best-effort protection, not a hard limit. Linux without a systemd user manager has no limit
+  check, setup command and background test. Several at that size at once can still fill the machine. On a Mac this fork’s [automatic native watchdog](plugins/crew/README.md#native-mac-watchdog) offers best-effort protection, not a hard limit. Linux without a systemd user manager has no limit
   ([details](plugins/crew/README.md#memory)).
 - **While you work alone, changes land without asking you.** Once somebody who is no owner has a role, each new one waits for the yes of an owner. You are the owner of the Pi Roam you installed.
 - Pi Roam's page opens only on the machine it runs on, until you set up its remote access for your phone or other computers.

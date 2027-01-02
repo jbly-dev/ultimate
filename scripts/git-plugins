@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/tree"
-git archive HEAD plugins LICENSE scripts/mac-guard scripts/mac-guard.c | tar -xf - -C "$work/tree"
+git archive HEAD plugins LICENSE | tar -xf - -C "$work/tree"
 git show HEAD:scripts/git-plugins.md > "$work/tree/README.md"
 # As in the npm package, use one install top. Pi Roam installs production
 # dependencies there with lifecycle scripts disabled, not our dev toolchain.
@@ -17,7 +17,7 @@ const { version, type, chord, exports: contracts, engines, peerDependencies, dep
 	JSON.parse(readFileSync('plugins/package.json', 'utf8'));
 const manifest = {
 	name: 'ultimate-roam-mac', version, type, license: 'MIT', keywords: ['pi-roam-plugin'],
-	description: 'Ultimate for Pi Roam with optional native macOS resource guards.',
+	description: 'Ultimate for Pi Roam with automatic native macOS resource guards.',
 	chord: { plugins: chord.plugins.map(name => `plugins/${name}`) },
 	exports: Object.fromEntries(Object.entries(contracts).map(([key, path]) => [key, path.replace(/^\.\//, './plugins/')])),
 	engines, peerDependencies, dependencies,
