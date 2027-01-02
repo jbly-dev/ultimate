@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { workOf } from "./activity.ts";
 import { settled } from "./errors.ts";
 import { localEnv } from "./local-env.ts";
-import { macCommand } from "./mac-guard.ts";
+import { guardFailure, macCommand } from "./mac-guard.ts";
 import { type CommandGroup, endsRather, limitCommand } from "./memory-group.ts";
 
 /**
@@ -250,11 +250,7 @@ function start(
 				if (stopped) return { ok: false, reason: stopped, output };
 			}
 			const report = mac?.enter();
-			mac?.failed.addEventListener(
-				"abort",
-				() => stop("Mac resource guard failed. Rebuild with scripts/mac-guard and restart the Pi."),
-				{ once: true },
-			);
+			mac?.failed.addEventListener("abort", () => stop(guardFailure), { once: true });
 			child.stdin.end("\n");
 			// On guard failure or cancellation, drive teardown even if the shell is still waiting.
 			const failure = await (mac ? Promise.race([exited, cancelled.promise]) : exited);

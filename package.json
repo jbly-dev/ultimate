@@ -6,7 +6,7 @@
 	"keywords": [
 		"pi-roam-plugin"
 	],
-	"description": "Ultimate for Pi Roam with optional native macOS resource guards.",
+	"description": "Ultimate for Pi Roam with automatic native macOS resource guards.",
 	"chord": {
 		"plugins": [
 			"plugins/agent",

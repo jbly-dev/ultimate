@@ -1,4 +1,4 @@
-// scripts/mac-guard builds the opt-in Darwin watchdog. Only a local tool shell
+// The native watchdog is required on Darwin. Only a local tool shell
 // registers. Nothing goes into the worker's environment.
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -8,28 +8,24 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
+import { prepareMacGuard } from "./mac-build.ts";
 import { LIMIT } from "./memory-group.ts";
 
-const helper = join(homedir(), ".local/lib/ultimate-roam/mac-guard-v2");
-const enabled = process.platform === "darwin" && existsSync(helper);
-// A nested Pi loading these plugins is a boundary even under a custom Node
-// launcher. Hold one non-inheritable descriptor per host across plugin reloads.
-const protectedHost = Symbol.for("ultimate.mac.protected-host");
-const host = globalThis as { [protectedHost]?: number };
-if (enabled) host[protectedHost] ??= openSync(helper, constants.O_RDONLY | constants.O_NOFOLLOW);
+const enabled = process.platform === "darwin";
 const folder = join(homedir(), ".cache/ultimate-roam/jobs-v2");
 const tagOf = (session: string) => createHash("sha256").update(session).digest("hex");
-const failure = "Mac resource guard stopped. Rebuild with scripts/mac-guard and restart the Pi.";
+export const guardFailure = "Mac resource guard stopped. Check the Pi logs and restart the Pi.";
 
 const quote = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
 async function clean(file: string) {
 	if (!existsSync(file)) return 0;
-	const { stdout } = await promisify(execFile)(helper, ["clean", file], { timeout: 12_000 });
+	const { stdout } = await promisify(execFile)(prepareMacGuard(), ["clean", file], { timeout: 12_000 });
 	return Number(stdout.trim());
 }
 
 function monitor(mode: "session" | "command", tag: string, limit: number) {
+	const helper = prepareMacGuard();
 	mkdirSync(folder, { recursive: true, mode: 0o700 });
 	const file = join(folder, tag);
 	closeSync(
@@ -49,15 +45,15 @@ function monitor(mode: "session" | "command", tag: string, limit: number) {
 		if (failed.aborted) return;
 		lost.abort();
 		ready.resolve(); // enter refuses to start the command when failed.
-		console.error(failure, error);
+		console.error(guardFailure, error);
 		// Pi Roam cancels local bash with a group kill. On monitor loss, use
 		// only the native cleaner and its identity checks, not that cancellation.
-		if (mode === "session") void clean(file).catch((why) => console.error(failure, why));
+		if (mode === "session") void clean(file).catch((why) => console.error(guardFailure, why));
 	};
 	child.once("error", fail);
 	child.stdin.on("error", fail);
 	child.once("close", (status) => {
-		if (!stopping || status !== 0) fail(new Error(`${failure} Exit: ${status}`));
+		if (!stopping || status !== 0) fail(new Error(`${guardFailure} Exit: ${status}`));
 		closed.resolve();
 	});
 	createInterface({ input: child.stdout }).on("line", (line) => {
@@ -70,10 +66,10 @@ function monitor(mode: "session" | "command", tag: string, limit: number) {
 		ready: ready.promise,
 		failed,
 		enter() {
-			if (failed.aborted || stopping) throw new Error(failure);
+			if (failed.aborted || stopping) throw new Error(guardFailure);
 			const before = hits;
 			return () => {
-				if (failed.aborted) return failure;
+				if (failed.aborted) return guardFailure;
 				return hits === before
 					? ""
 					: `Mac resource guard stopped this ${mode}'s jobs: their combined memory exceeded ${Math.round(limit / 2 ** 20)} MiB. Run fewer jobs at once.`;

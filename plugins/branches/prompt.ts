@@ -24,7 +24,7 @@ export const coordinator = (
 - **People may write to you here.** Follow them, and ask them your decisions directly; for a yes only to what is final, and tried on that very commit. What changes the task goes into your report.
 - ${escalate(`To this project's @ultimate, as a message (\`${agentTool(MessagesKind.name, "send")}\` with \`steer: true\`), never a \`tell\` note.`, quotes ? "" : KEPT_HERE)}`;
 
-/** The optional Mac watchdog may miss detached jobs (`leftovers.ts`). */
+/** The Mac watchdog may miss detached jobs (`leftovers.ts`). */
 const LEFT =
 	process.platform === "linux"
 		? "what your commands leave running ends with the branch."

@@ -3,7 +3,7 @@
 	"name": "ultimate.setup",
 	"version": "0.1.0",
 	"title": "Ultimate setup",
-	"description": "Turns a Pi into Ultimate by itself: its Home, the session Ultimate above all projects, a first model, and @ultimate with its repository in each new project.",
+	"description": "On macOS, builds the native resource guard with Apple’s Command Line Tools. Turns a Pi into Ultimate: its Home, the session Ultimate above all projects, a first model, and @ultimate with its repository in each new project.",
 	"icon": "build",
 	"requires": ["ultimate.agent"]
 }

@@ -1,3 +1,5 @@
+// Each Pi Roam facet bundles its imports; it cannot read a sibling plugin’s files.
+export const source = String.raw`
 // A user-level watchdog, not a sandbox. The only roots are local tool shells
 // that register themselves before running a command. An inherited fd is never enough.
 #define __STDC_WANT_LIB_EXT1__ 1
@@ -27,9 +29,9 @@ struct identity {
 struct key { uint64_t unique; int32_t version; pid_t pid, session; int root; };
 struct process { struct identity id; pid_t pid; bool ours; };
 static int file, queue = -1;
-static const char *closing, *helper;
+static const char *closing;
 static char boot[37];
-static struct stat ledger;
+static struct stat ledger, marker;
 
 static void fail(const char *what) {
     perror(what);
@@ -88,7 +90,9 @@ static bool protected_fds(pid_t pid) {
             return true;
         }
         const char *path = fd.pvip.vip_path;
-        if (!strcmp(path, helper) || !strcmp(path, "/dev/ptmx") || !strncmp(path, "/dev/tty", 8)) return true;
+        if (!strcmp(path, "/dev/ptmx") || !strncmp(path, "/dev/tty", 8)) return true;
+        // Pi hosts hold the private build directory itself, across updates.
+        if (fd.pvip.vip_vi.vi_stat.vst_ino == marker.st_ino && fd.pvip.vip_vi.vi_stat.vst_dev == (uint32_t)marker.st_dev) return true;
         if (fds[i].proc_fd == 19 && strstr(path, "/ultimate-roam/jobs-v2/") &&
             (fd.pvip.vip_vi.vi_stat.vst_ino != ledger.st_ino || fd.pvip.vip_vi.vi_stat.vst_dev != (uint32_t)ledger.st_dev)) return true;
     }
@@ -299,17 +303,22 @@ static unsigned cleanup(void) {
 }
 
 int main(int argc, char **argv) {
+    struct identity self;
+    if (!identify(getpid(), &self)) fail("unsupported macOS process identity");
+    if (argc == 2 && !strcmp(argv[1], "probe")) { puts("ready"); return 0; }
     if (argc < 3) return 2;
+    char *slash = strrchr(argv[0], '/');
+    if (!slash) return 2;
+    *slash = 0;
+    if (stat(argv[0], &marker) || !S_ISDIR(marker.st_mode)) fail("check Pi host marker");
+    *slash = '/';
     signal(SIGPIPE, SIG_IGN);
-    helper = argv[0];
     const char *name = strrchr(argv[2], '/');
     if (!name || strlen(name + 1) != 64 || strspn(name + 1, "0123456789abcdef") != 64) return 2;
     file = open(argv[2], O_RDWR | O_NOFOLLOW | O_NONBLOCK);
     if (file < 0) fail("open job file");
     size_t size = sizeof(boot);
     if (sysctlbyname("kern.bootsessionuuid", boot, &size, NULL, 0) || size != sizeof(boot)) fail("read boot id");
-    struct identity self;
-    if (!identify(getpid(), &self)) fail("unsupported macOS process identity");
     if (!strcmp(argv[1], "root")) { register_shell(); return 0; }
     if (!strcmp(argv[1], "clean")) { closing = argv[2]; printf("%u\n", cleanup()); return 0; }
     bool command = !strcmp(argv[1], "command");
@@ -345,3 +354,4 @@ int main(int argc, char **argv) {
     else while (scan(0, limit, false)) usleep(150000);
     return 0;
 }
+`;
