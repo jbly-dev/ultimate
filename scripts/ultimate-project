@@ -1,0 +1,72 @@
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
+// ultimate-project: a project with its repository and @ultimate on a Pi, made as the owner; prints their ids as
+// JSON. With --status <project name> it prints the branches, the queue and the standing session instead.
+import { parseArgs } from "node:util";
+import { namedPi } from "./named-pi.mjs";
+
+const { values: args } = parseArgs({
+	options: {
+		name: { type: "string" },
+		folder: { type: "string" },
+		target: { type: "string", default: "main" },
+		check: { type: "string", multiple: true, default: [] },
+		minutes: { type: "string", default: "30" },
+		setup: { type: "string", multiple: true, default: [] },
+		push: { type: "string", default: "" },
+		background: { type: "string", multiple: true, default: [] },
+		model: { type: "string", default: "Radius/claude-haiku-5-5" },
+		status: { type: "string" },
+	},
+});
+namedPi();
+const { BACKGROUND_CONTEXT: context, until, Workspace, withTicks } = await import("@earendil-works/pi-roam/v1");
+const { Project } = await import("@earendil-works/pi-roam/v1/coding");
+const { chromium } = await import("playwright-core");
+const { CHROMIUM, connect, ownerToken } = await import("./owner.mjs");
+const { projectNamed, RepositoryKind, StandingKind, status, thingOf } = await import("./project.mjs");
+const { modelChoice } = await import("./session.mjs");
+
+async function make(ctx) {
+	const pi = await ctx.get(Workspace, { workspace: "" });
+	const { workspace: root } = await until(pi.info, (info) => info !== undefined && info !== null, ctx);
+	const model = await modelChoice(ctx, root, args.model, "low");
+	const input = { folder: args.folder, model };
+	const { workspace } = await pi.makeWorkspace({ kind: Project.name, name: args.name, input }, ctx);
+	const place = withTicks(await ctx.get(Workspace, { workspace }), "make");
+	const checks = args.check.map((command) => ({ command, minutes: Number(args.minutes) }));
+	const repository = { folder: args.folder, target: args.target, checks, setup: args.setup, push: args.push };
+	// Background checks run after each landing; without any given, those there stay.
+	if (args.background.length > 0)
+		repository.background = { checks: args.background.map((command) => ({ command, minutes: Number(args.minutes) })), landings: 1 };
+	// One that is there already is brought in line.
+	const own = async (Kind, name, input) => {
+		try {
+			await place.makeThing({ kind: Kind.name, name, input }, ctx);
+		} catch (error) {
+			const there = await thingOf(ctx, workspace, Kind);
+			if (there === undefined) throw error;
+			const { folder: _, ...settings } = input;
+			if (Kind === RepositoryKind) await withTicks(there, "edit").configure(settings, ctx);
+		}
+	};
+	if (RepositoryKind) await own(RepositoryKind, "Repository", repository);
+	if (StandingKind) await own(StandingKind, "@ultimate", {});
+	return status(ctx, workspace);
+}
+
+if (args.status === undefined && (args.name === undefined || args.folder === undefined))
+	throw new Error("usage: ultimate-project --name <name> --folder <repository> [--check <command>]… [--minutes <each check's limit>] [--setup <command>]… [--background <command>]… [--push <remote>] [--model <provider>/<model>] | --status <project name>");
+const browser = await chromium.launch({ executablePath: CHROMIUM, headless: true });
+let token;
+try {
+	token = await ownerToken(browser);
+} finally {
+	await browser.close();
+}
+const host = await connect(token);
+const answer = await host.root(
+	async (ctx) => (args.status === undefined ? make(ctx) : status(ctx, await projectNamed(ctx, args.status))),
+	context,
+);
+console.log(JSON.stringify(answer, null, 2));
+process.exit(0);

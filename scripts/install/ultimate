@@ -1,0 +1,285 @@
+#!/bin/sh
+# Turns this machine into Ultimate on Pi Roam, updates it, or takes it off again:
+# ultimate [--without-patches] [--yes] [--pi <name>], ultimate status [--pi <name>], ultimate repair [--pi <name>], ultimate undo [--patches | --all] [--pi <name>],
+# ultimate update [--pi-roam <build>] [--ultimate <version>] [--status] [--pi <name>], ultimate back [--data] [--status] [--pi <name>]
+# It needs git, and curl or wget where Pi Roam is missing: then it installs Pi Roam with pi.dev's own installer first. It fetches
+# the plugins into a folder of its own and leaves the rest to `ultimate.mjs` there. No npm. In a function, so that a download cut off
+# runs nothing. The same file is the command `ultimate` of the npm package (`npx ultimate`).
+set -eu
+
+fail() {
+	printf 'ultimate: %s\n' "$1" >&2
+	exit 1
+}
+
+say() {
+	printf '%s\n' "$1"
+}
+
+fetch() {
+	GIT_TERMINAL_PROMPT=0 git "$@"
+}
+
+# A file of the web, to standard output.
+get() {
+	if command -v curl >/dev/null 2>&1; then curl -fsSL "$1"; else wget -qO- "$1"; fi
+}
+
+# pi.dev's installer, fetched as its own install line does, with these options; never asks.
+pi_dev() {
+	script=$(mktemp)
+	get "${ULTIMATE_PI_INSTALLER:-https://pi.dev/roam/install.sh}" >"$script" || {
+		rm -f "$script"
+		fail "pi.dev's installer could not be fetched. Is this machine online?"
+	}
+	# Indented, and without what this command does itself or says at its end: PATH, starting Pi Roam, upgrading, Radius and its
+	# machine agent, which this install leaves out.
+	code=$(mktemp)
+	{
+		sh "$script" "$@" </dev/null 2>&1
+		echo $? >"$code"
+	} | sed -E -e '/^[[:space:]]*$/d' -e '/Restart your shell|export PATH=|fish_add_path|[Ss]tart Pi Roam with: pi-roam|Upgrade it later with|enrolled with Radius|To enroll it, run|Machine agent|pi-env/d' -e 's/^/  /'
+	status=$(cat "$code")
+	rm -f "$script" "$code"
+	return "$status"
+}
+
+# Whether questions can be asked: a terminal, also when the script itself comes through a pipe, and no --yes.
+asks() {
+	[ "$yes" = 0 ] && (true </dev/tty) 2>/dev/null
+}
+
+# A line from the terminal, after the question $1.
+answer() {
+	printf '%s' "$1" >/dev/tty
+	line=
+	read -r line </dev/tty || true
+	printf '%s\n' "$line"
+}
+
+# git's name and email, which every agent's commit needs: asked before anything changes, else how to set them.
+identity() {
+	name=$(git config --global user.name || true)
+	email=$(git config --global user.email || true)
+	[ -z "$name" ] || [ -z "$email" ] || return 0
+	if asks; then
+		say "git doesn't know who you are yet, and agents' commits need it (git config --global user.name and user.email)."
+		[ -n "$name" ] || name=$(answer "Your name for git: ")
+		[ -n "$email" ] || email=$(answer "Your email for git: ")
+		case $email in *@*) ;; *) email= ;; esac
+		if [ -n "$name" ] && [ -n "$email" ]; then
+			git config --global user.name "$name"
+			git config --global user.email "$email"
+			say "git signs commits as $name <$email> now."
+			say ""
+			return 0
+		fi
+	fi
+	say "git doesn't know who you are yet, so agents can't commit their work. Set it with these two lines, or tell Ultimate your name"
+	say "and email in your first chat and it sets them:"
+	say "  git config --global user.name \"Your Name\""
+	say "  git config --global user.email you@example.com"
+	say ""
+}
+
+# Whether Pi Roam is to start with this computer, asked once: the answer goes to ultimate.mjs, which makes the service and notes it.
+# Without a terminal a new install takes the default; one from before the question, updated by an agent, stays as it is.
+at_boot() {
+	[ -z "${ULTIMATE_AT_BOOT:-}" ] || return 0
+	[ ! -e "$folder/at-boot$named" ] || return 0
+	ULTIMATE_AT_BOOT=yes
+	if asks; then
+		case $(answer "Start Ultimate when this computer starts? [Y/n] ") in [Nn]*) ULTIMATE_AT_BOOT=no ;; esac
+		say ""
+	elif [ "$fresh" = 0 ] && [ "$yes" = 0 ]; then
+		return 0
+	fi
+	export ULTIMATE_AT_BOOT
+}
+
+# The file a link leads to in the end.
+resolved() {
+	at=$1
+	while [ -L "$at" ]; do
+		to=$(readlink "$at")
+		case $to in /*) at=$to ;; *) at=$(dirname "$at")/$to ;; esac
+	done
+	printf '%s\n' "$at"
+}
+
+# What it will do, before it does anything but fetch Ultimate into its own folder.
+plan() {
+	checkout=$1
+	version=$(grep -m 1 '"version"' "$checkout/release.json" 2>/dev/null | sed 's/.*"version": *"\([^"]*\)".*/\1/' || true)
+	count=$(ls "$checkout"/plugins/*/plugin.json | wc -l | tr -d ' ')
+	say "This installs, on this machine, for you alone (no sudo):"
+	if [ -z "$pi" ]; then
+		build=$(get "${PI_INSTALLER_DL_BASE:-https://dl.earendil.com}/pi-roam/stable/manifest.json" 2>/dev/null |
+			sed -n 's/.*"build": *"\([0-9]*\)".*/\1/p' | head -n 1 || true)
+		say "- Pi Roam${build:+ build $build}, the newest of pi.dev, with pi.dev's own installer: its Node and server in $PI_INSTALL,"
+		say "  and the command ~/.local/bin/pi-roam. Nothing else of the system changes."
+	else
+		build=
+		say "- Nothing of Pi Roam: $(resolved "$pi") is there, and is only checked. \`ultimate update\` updates it."
+		case $(resolved "$pi") in
+		*/current/bin/pi-roam)
+			build=$(readlink "$(dirname "$(dirname "$(resolved "$pi")")")" 2>/dev/null | sed -n 's|^pi-roam/\([0-9]\{12\}\).*|\1|p')
+			;;
+		esac
+	fi
+	say "- Ultimate${version:+ $version}: its $count plugins in $folder/ultimate, which Pi Roam runs. Its code gets full access to that Pi,"
+	say "  and its agent Ultimate becomes the Pi's Admin. The command ~/.local/bin/ultimate leads there."
+	if [ "$without" = 1 ]; then
+		say "- No patches of Pi Roam: --without-patches leaves them out."
+	elif [ -n "$pi" ] && [ -z "$build" ]; then
+		say "- No patches of Pi Roam: only one from pi.dev's installer can have them."
+	elif [ -z "$build" ]; then
+		say "- Ultimate's patches of Pi Roam, if this release has them for the build it brings: a patched copy beside it."
+	elif [ -e "$checkout/patches/$build/set.json" ]; then
+		say "- Ultimate's patches of Pi Roam $build: a patched copy beside it (about 300 MB), which every Pi that \`pi-roam\` starts"
+		say "  runs from. --without-patches leaves them out."
+	else
+		say "- No patches of Pi Roam: this release has none for build $build yet. Ultimate runs without them."
+	fi
+	if [ -z "$pi" ]; then
+		say "To take it all off again: $folder/ultimate/ultimate undo --all"
+	else
+		say "To take it off again: $folder/ultimate/ultimate undo"
+	fi
+	say ""
+}
+
+main() {
+	from=${ULTIMATE_FROM:-https://github.com/HazAT/ultimate.git}
+	branch=${ULTIMATE_BRANCH:-roam-release}
+	folder=${XDG_DATA_HOME:-$HOME/.local/share}/ultimate-roam
+	# Whether Pi Roam was installed by this command: only then `undo --all` takes it off. Per machine, as Pi Roam is.
+	ours=$folder/pi-roam-installed
+	case ${XDG_DATA_HOME:-} in /*) PI_INSTALL=$XDG_DATA_HOME/pi/install ;; *) PI_INSTALL=$HOME/.local/share/pi/install ;; esac
+	[ "$(uname -s)" != Darwin ] || PI_INSTALL="$HOME/Library/Application Support/Pi/Install"
+	without=0
+	all=0
+	yes=0
+	named=
+	before=
+	# --yes is this file's alone: it takes the default of each question.
+	for arg in "$@"; do
+		shift
+		[ "$arg" != --without-patches ] || without=1
+		[ "$arg" != --all ] || all=1
+		[ "$before" != --pi ] || named=-$arg
+		before=$arg
+		if [ "$arg" = --yes ]; then yes=1; else set -- "$@" "$arg"; fi
+	done
+
+	# npm's package `ultimate` started the Ultimate app up to its version 1.
+	case $0 in */node_modules/*)
+		say "Ultimate 2, for Pi Roam. Looking for the Ultimate app of version 1? It starts with: npx ultimate@1"
+		say ""
+		;;
+	esac
+
+	[ "$(uname -s)" = Linux ] || [ "$(uname -s)" = Darwin ] || fail "it runs on Linux and macOS."
+	command -v git >/dev/null 2>&1 || fail "git is missing. Install git, then run this again."
+	pi=$(command -v pi-roam || true)
+	# Where Pi Roam's own installer puts it, before the shell was started anew.
+	[ -n "$pi" ] || [ ! -x "$HOME/.local/bin/pi-roam" ] || pi=$HOME/.local/bin/pi-roam
+	if [ -z "$pi" ]; then
+		case ${1:-} in
+		update | back | status | repair) fail "Pi Roam is missing. \`$folder/ultimate/ultimate\` installs it, and Ultimate." ;;
+		undo)
+			[ -e "$ours" ] || fail "Pi Roam is missing, so there is nothing to take Ultimate off."
+			unlink_ours
+			rm -rf "$folder"
+			say "Pi Roam is gone already. $folder is removed too."
+			exit 0
+			;;
+		esac
+		command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || fail "curl or wget is missing, which installs Pi Roam. Install one, then run this again."
+	fi
+
+	case ${1:-} in undo | update | back | status | repair) ;; *) identity ;; esac
+	fresh=1
+	[ ! -e "$folder/ultimate/ultimate.mjs" ] || fresh=0
+
+	case ${1:-} in
+	# They fetch for themselves, from where this one stands (update.mjs).
+	update | back)
+		[ -e "$folder/ultimate/update.mjs" ] || fail "this Ultimate has no update yet. Run it once without a command, which brings the newest."
+		node=$(node_of "$pi")
+		PI_ROAM=$pi exec "$node" "$folder/ultimate/update.mjs" "$@" </dev/null
+		;;
+	status | repair)
+		[ -e "$folder/ultimate/ultimate.mjs" ] || fail "Ultimate isn't installed by this command here ($folder/ultimate)."
+		node=$(node_of "$pi")
+		PI_ROAM=$pi exec "$node" "$folder/ultimate/ultimate.mjs" "$@" </dev/null
+		;;
+	esac
+	if [ "${1:-}" != undo ] || [ ! -e "$folder/ultimate/ultimate.mjs" ]; then
+		mkdir -p "$folder"
+		say "Fetching Ultimate from $from ($branch)…"
+		if [ -e "$folder/ultimate/.git" ]; then
+			[ -z "$(git -C "$folder/ultimate" status --porcelain)" ] ||
+				fail "$folder/ultimate has changes of yours. Keep them elsewhere, then run this again."
+			fetch -C "$folder/ultimate" pull --quiet --ff-only ||
+				fail "the newest Ultimate could not be fetched. What is installed goes on as it is."
+			[ -n "$pi" ] || plan "$folder/ultimate"
+		else
+			# One cut off leaves nothing half there.
+			rm -rf "$folder/ultimate.new"
+			fetch clone --quiet --depth 1 --branch "$branch" "$from" "$folder/ultimate.new" ||
+				fail "Ultimate could not be fetched from $from. Is this machine online?"
+			plan "$folder/ultimate.new"
+			if [ -e "$folder/ultimate" ]; then
+				# Not a fetched one, so it can't be updated; `mv` would put the new one inside it.
+				aside=$folder/ultimate.$(date +%Y%m%d%H%M%S)
+				mv "$folder/ultimate" "$aside"
+				say "What was in $folder/ultimate lies in $aside now."
+			fi
+			mv "$folder/ultimate.new" "$folder/ultimate"
+		fi
+	fi
+	[ "${1:-}" = undo ] || at_boot
+	if [ -z "$pi" ]; then
+		# Noted first: an install cut off is taken off by `undo --all` as well.
+		say "pi.dev's installer brings Pi Roam to this machine" >"$ours"
+		say "Installing Pi Roam with pi.dev's installer…"
+		pi_dev --yes || fail "pi.dev's installer failed; its words are above. Run this again once that is mended."
+		pi=$HOME/.local/bin/pi-roam
+		[ -x "$pi" ] || fail "pi.dev's installer ended, but $pi isn't there."
+		say ""
+	fi
+	node=$(node_of "$pi")
+	if [ "${1:-}" = undo ] && [ "$all" = 1 ]; then
+		PI_ROAM=$pi "$node" "$folder/ultimate/ultimate.mjs" "$@" </dev/null || exit $?
+		if [ ! -e "$ours" ]; then
+			say "Pi Roam stays: this command didn't install it. pi.dev's installer takes it off: curl -fsSL https://pi.dev/roam/install.sh | sh -s -- --uninstall"
+			exit 0
+		fi
+		say "Taking off Pi Roam with pi.dev's installer, as this command installed it…"
+		pi_dev --uninstall --yes || fail "pi.dev's installer failed; its words are above. \`$folder/ultimate/ultimate undo --all\` tries again."
+		unlink_ours
+		rm -rf "$folder"
+		say "Pi Roam and Ultimate are off this machine, and $folder too. The Pis' data stays, as pi.dev's installer said above."
+		exit 0
+	fi
+	# Whether this run fetched the folder: an install refused takes it off again.
+	PI_ROAM=$pi ULTIMATE_FRESH=$fresh exec "$node" "$folder/ultimate/ultimate.mjs" "$@" </dev/null
+}
+
+# The command `ultimate` on the PATH, where it leads into this folder: what is left once the folder goes.
+unlink_ours() {
+	link=$HOME/.local/bin/ultimate
+	case $(readlink "$link" 2>/dev/null || true) in "$folder"/*) rm -f "$link" ;; esac
+}
+
+# The Node Pi Roam's own installer brings, else the one npm runs with.
+node_of() {
+	at=$(resolved "$1")
+	node=$(CDPATH='' cd -P "$(dirname "$at")/.." && pwd)/node/bin/node
+	[ -x "$node" ] || node=$(command -v node || true)
+	[ -n "$node" ] || fail "Node is missing, which Pi Roam from npm runs on. Install Node 26.15.1 or newer, then run this again."
+	printf '%s\n' "$node"
+}
+
+main "$@"

@@ -1,0 +1,23 @@
+{
+	"root": true,
+	"extends": ["@earendil-works/pi-roam/biome.plugin.json"],
+	"files": {
+		"includes": ["**", "!**/dist", "!claude-code/cli", "!ask/vendor"]
+	},
+	"linter": {
+		"rules": {
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error",
+				"noImportCycles": "error",
+				"useExhaustiveSwitchCases": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["**", "!**/test/**"],
+			"plugins": ["./lint/effect-return.grit", "./lint/empty-fallback.grit", "./lint/silent-catch.grit"]
+		}
+	]
+}
