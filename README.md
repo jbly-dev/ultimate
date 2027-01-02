@@ -179,8 +179,8 @@ They work on any Pi Roam, also with the core switched off.
   - GPT-6 Astra, 6.2 Astra and 6.3 Astra under a ChatGPT login have 272,000 tokens of context, not 872,000.
   - The message box takes files of up to 25 MB, and an upload is cut off after 5 minutes.
 - **Landing is an agreement, not a wall.** An agent that runs commands on your machine could write to your branch directly, past the checks.
-- **A command that uses too much memory is ended, not the whole Pi, but only on Linux with systemd.** The commands of one session together may use 40 % of the machine's memory, at least 4 GB; so may each
-  check, setup command and background test. Several at that size at once can still fill the machine. On a Mac there is no limit, nor for a Pi Roam started over SSH or in a container
+- **On Linux with systemd the kernel ends a command that uses too much memory, not the whole Pi.** The commands of one session together may use 40 % of the machine's memory, at least 4 GB; so may each
+  check, setup command and background test. Several at that size at once can still fill the machine. On a Mac an [optional native watchdog](plugins/crew/README.md#native-mac-watchdog-optional) offers best-effort protection, not a hard limit. Linux without a systemd user manager has no limit
   ([details](plugins/crew/README.md#memory)).
 - **While you work alone, changes land without asking you.** Once somebody who is no owner has a role, each new one waits for the yes of an owner. You are the owner of the Pi Roam you installed.
 - Pi Roam's page opens only on the machine it runs on, until you set up its remote access for your phone or other computers.

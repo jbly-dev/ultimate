@@ -24,11 +24,11 @@ export const coordinator = (
 - **People may write to you here.** Follow them, and ask them your decisions directly; for a yes only to what is final, and tried on that very commit. What changes the task goes into your report.
 - ${escalate(`To this project's @ultimate, as a message (\`${agentTool(MessagesKind.name, "send")}\` with \`steer: true\`), never a \`tell\` note.`, quotes ? "" : KEPT_HERE)}`;
 
-/** What ends with a branch: only on Linux are its leftovers found (`leftovers.ts`). */
+/** The optional Mac watchdog may miss detached jobs (`leftovers.ts`). */
 const LEFT =
 	process.platform === "linux"
 		? "what your commands leave running ends with the branch."
-		: "nothing ends what your commands leave running, so end it yourself before you submit or conclude.";
+		: "automatic cleanup is not guaranteed, so end what your commands leave running before you submit or conclude.";
 
 /** What a coordinator is told where a person's words may go to @ultimate, as in most projects. */
 export const COORDINATOR = coordinator(true);

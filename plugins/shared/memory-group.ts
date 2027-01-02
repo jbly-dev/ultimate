@@ -14,7 +14,7 @@ import { ignoring, isMissing } from "./errors.ts";
 
 const GB = 2 ** 30;
 /** What a command, or all of a session's commands together, may use: 40 % of the machine's memory in whole GB, at least 4. */
-const LIMIT = Math.max(4, Math.floor((totalmem() / GB) * 0.4)) * GB;
+export const LIMIT = Math.max(4, Math.floor((totalmem() / GB) * 0.4)) * GB;
 /** The swap it may use besides: without a limit it would fill that first. */
 const SWAP = 2 * GB;
 /** What a session's worker may use beside its commands. */

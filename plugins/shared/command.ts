@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { workOf } from "./activity.ts";
 import { settled } from "./errors.ts";
 import { localEnv } from "./local-env.ts";
+import { macCommand } from "./mac-guard.ts";
 import { type CommandGroup, endsRather, limitCommand } from "./memory-group.ts";
 
 /**
@@ -140,12 +141,17 @@ function start(
 	delete env.NODE_ENV;
 	delete env.NODE_OPTIONS;
 	// The command starts only once its group is on record: without the line (the server died) `read` fails.
-	const child = spawn("sh", ["-c", 'read -r _ || exit 1; exec bash -c "$1\n$0" </dev/null', command, PIPED], {
-		cwd,
-		env,
-		detached: true,
-		stdio: ["pipe", "pipe", "pipe"],
-	});
+	const mac = macCommand(most);
+	const child = spawn(
+		"sh",
+		["-c", 'read -r _ || exit 1; exec bash -c "$1\n$0" </dev/null', (mac?.prefix ?? "") + command, PIPED],
+		{
+			cwd,
+			env,
+			detached: true,
+			stdio: ["pipe", "pipe", "pipe"],
+		},
+	);
 	const exited = new Promise<string>((resolve) => {
 		child.once("error", (error) => resolve(error.message));
 		child.once("exit", (code, name) =>
@@ -157,11 +163,19 @@ function start(
 	let heard: ((text: string) => void) | undefined;
 	let stopped: string | undefined;
 	let stopping: Promise<void> | undefined;
+	const cancelled = Promise.withResolvers<string>();
 	const stop = (reason: string) => {
 		stopped ??= reason;
-		stopping ??= pid === undefined ? Promise.resolve() : endGroup(pid);
+		if (mac) cancelled.resolve(reason);
+		else stopping ??= pid === undefined ? Promise.resolve() : endGroup(pid);
 	};
-	const ended = pid === undefined ? exited.then((reason) => ({ ok: false as const, reason, output: "" })) : runs(pid);
+	const ended =
+		pid === undefined
+			? exited.then(async (reason) => {
+					await mac?.stop();
+					return { ok: false as const, reason, output: "" };
+				})
+			: runs(pid);
 	const lasts: Lasting = {
 		command,
 		cwd,
@@ -231,30 +245,52 @@ function start(
 			// Without a limit it runs all the same.
 			// biome-ignore lint/plugin/empty-fallback: without a limit it runs all the same; the whole group's limit still holds.
 			memory = await limitCommand(pid, most, weight).catch(() => undefined);
+			if (mac) {
+				await Promise.race([mac.ready, cancelled.promise]);
+				if (stopped) return { ok: false, reason: stopped, output };
+			}
+			const report = mac?.enter();
+			mac?.failed.addEventListener(
+				"abort",
+				() => stop("Mac resource guard failed. Rebuild with scripts/mac-guard and restart the Pi."),
+				{ once: true },
+			);
 			child.stdin.end("\n");
-			const failure = await exited;
-			const told = memory?.told() ?? "";
+			// On guard failure or cancellation, drive teardown even if the shell is still waiting.
+			const failure = await (mac ? Promise.race([exited, cancelled.promise]) : exited);
 			clearTimeout(total);
 			clearTimeout(silent);
 			clearInterval(looks);
 			// What the command left running in its group goes with it.
-			await (stopping ?? endGroup(pid));
+			if (mac) {
+				stopping = mac.stop();
+				await stopping;
+			} else await (stopping ?? endGroup(pid));
 			// A process that left the group may hold the pipes open.
 			await Promise.race([closed, sleep(1_000, undefined, { ref: false })]);
+			const macFailure = report?.() ?? "";
+			const told = memory?.told() ?? macFailure;
 			if (told !== "") onOutput(`\n${told}\n`);
-			const reason = stopped ?? failure;
+			const reason = stopped ?? (macFailure || failure);
 			return reason === "" ? { ok: true, output: output.trim() } : { ok: false, reason, output: output.trim() };
 		} finally {
 			clearTimeout(total);
 			clearTimeout(silent);
 			clearInterval(looks);
-			await endGroup(pid);
-			memory?.leave();
-			child.stdout.destroy();
-			child.stderr.destroy();
-			if (file !== undefined) closeSync(file);
-			if (LASTING.get(pidFile) === lasts) LASTING.delete(pidFile);
-			rmSync(pidFile, { force: true });
+			try {
+				if (mac) {
+					child.stdin.end(); // EOF refuses a command that didn't start yet.
+					if (!stopping) await mac.stop();
+				} else await endGroup(pid);
+			} finally {
+				memory?.leave();
+				child.unref();
+				child.stdout.destroy();
+				child.stderr.destroy();
+				if (file !== undefined) closeSync(file);
+				if (LASTING.get(pidFile) === lasts) LASTING.delete(pidFile);
+				rmSync(pidFile, { force: true });
+			}
 		}
 	}
 }

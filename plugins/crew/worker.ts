@@ -46,6 +46,7 @@ import { RuleHelpers } from "../agent/contract.rules.ts";
 import { GlobalKind, StandingKind } from "../agent/contract.ts";
 import { isCoordinator, RepositoryKind } from "../branches/contract.ts";
 import { unlessEnded } from "../shared/errors.ts";
+import { macSession } from "../shared/mac-guard.ts";
 import { limitSession } from "../shared/memory-group.ts";
 import { isRewritten } from "../shared/rewritten.ts";
 import { rulesExtension } from "../shared/rule.ts";
@@ -126,7 +127,9 @@ export default defineFacet((host, self) => {
 	contribute(host, crewPlugin.id("agent"), (part) => {
 		const runtime = part.registry(WorkerRuntime).value;
 		const { session } = runtime;
+		const mac = macSession(session);
 		part.onLive(async (ctx) => {
+			if (mac) ctx.abortSignal?.addEventListener("abort", () => void mac.stop(), { once: true });
 			await limitSession(session, ctx.abortSignal).catch((error) =>
 				reportError("crew: the session's memory limit", error, ctx),
 			);
@@ -342,7 +345,7 @@ export default defineFacet((host, self) => {
 					}),
 				],
 			}),
-			commandLimit((conversation) => {
+			commandLimit(mac, (conversation) => {
 				const told = withAbortSignal(AbortSignal.timeout(LOAD_MS), BACKGROUND_CONTEXT);
 				runtime.host
 					.root(async (root) => (await root.get(Working, { session })).working({ conversation }, root), told)
