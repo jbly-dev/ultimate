@@ -1,10 +1,11 @@
 // What a finished branch left running: servers its agents started by hand (`setsid`, `nohup`, `&`) outlive the command
 // that started them, and nothing else ends them. They stay in the session's memory group wherever they went, so that
 // group alone says what is the branch's own: a worktree's folder may hold a person's processes too. They end with the
-// branch, before its worktree goes or is kept. Linux only: elsewhere /proc can't be read, and nothing is found.
+// branch, before its worktree goes or is kept. On macOS a registry of kernel process identities replaces the memory group.
 import { readdirSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isGone } from "../shared/errors.ts";
+import { cleanMacSession } from "../shared/mac-guard.ts";
 import { leftOfSession } from "../shared/memory-group.ts";
 
 /** How long the processes get between SIGTERM and SIGKILL, in ms. */
@@ -25,6 +26,7 @@ type Seen = {
  * what it started, nor this server or what it runs under. Answers how many there were.
  */
 export async function endLeftovers(session: string): Promise<number> {
+	if (process.platform === "darwin") return cleanMacSession(session);
 	let ended = 0;
 	// What one starts while it ends is found by the next look.
 	for (let round = 0; round < 3; round++) {

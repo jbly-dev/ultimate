@@ -1,7 +1,9 @@
 // Cleaning up finished branches, the steps alone, on a real git repository and with rows in memory, cut off after every one
 // of them.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import {
 	existsSync,
 	mkdirSync,
@@ -14,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, type TestContext } from "node:test";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -22,8 +24,10 @@ import {
 	type SessionId,
 } from "@earendil-works/pi-roam/v1";
 import { isGone } from "../../shared/errors.ts";
+import { macSession } from "../../shared/mac-guard.ts";
 import { ACTS, type CleanupRows, cleanUp, type Finished } from "../cleanup.ts";
 import type { BranchId } from "../contract.ts";
+import { endLeftovers } from "../leftovers.ts";
 import { commit, git, newRepository } from "./world.ts";
 
 class Crash extends Error {}
@@ -144,7 +148,128 @@ describe("a cleanup's steps", () => {
 		}
 	});
 
+	/** The Mac has neither systemd nor /proc. Exercise the same cleanup through its native process registry. */
+	async function macCleanup(t: TestContext) {
+		const session = randomUUID();
+		row = { ...row, session: session as SessionId };
+		const launch = async (id: string, command: string) => {
+			const watch = macSession(id);
+			assert.ok(watch, "Darwin must enable the guard automatically");
+			const job = await watch.enter();
+			try {
+				const shell = spawn("bash", ["-c", job.prefix + command], {
+					cwd: worktree,
+					detached: true,
+					stdio: ["ignore", "pipe", "inherit"],
+				});
+				let output = "";
+				shell.stdout.on("data", (data) => {
+					output += data;
+				});
+				const [status] = await once(shell, "close");
+				assert.equal(status, 0);
+				return output;
+			} finally {
+				job.leave();
+				await watch.stop();
+			}
+		};
+		const server = `node -e 'const p=require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},30000)"],{cwd:"/",detached:true,stdio:"ignore"});p.unref(); console.log(p.pid)'`;
+		const another = randomUUID();
+		t.after(async () => {
+			await endLeftovers(session);
+			await endLeftovers(another);
+		});
+		const other = Number(await launch(another, server));
+		mkdirSync(join(base, "ultimate-roam"));
+		const ours = (
+			await launch(
+				session,
+				`(nohup bash -c 'trap "" TERM; cd /; exec sleep 30' </dev/null >"${base}/ultimate-roam/mac-guard-v2.log" 2>&1 & echo $!); ${server}
+node -e 'const p=require("node:child_process").spawn("sleep",["30"],{env:{},detached:true,stdio:"ignore"});p.unref();console.log(p.pid)'`,
+			)
+		)
+			.trim()
+			.split("\n")
+			.map(Number);
+		assert.equal(ours.length, 3);
+		// Simulate a terminal opened below an agent launcher. Its PTY master,
+		// terminal shell and detached job must all survive, despite inheriting fd 19.
+		const protectedJob = async (command: string) => {
+			const watcher = macSession(session)!;
+			const call = await watcher.enter();
+			const child = spawn("bash", ["-c", `${call.prefix}exec ${command}`], {
+				cwd: worktree,
+				detached: true,
+				stdio: ["pipe", "pipe", "inherit"],
+			});
+			t.after(async () => {
+				call.leave();
+				await watcher.stop();
+				if (child.exitCode !== null || child.signalCode !== null) return;
+				child.stdin.end();
+				await once(child, "close");
+			});
+			const [line] = await once(child.stdout, "data", { signal: AbortSignal.timeout(5000) });
+			return [child.pid!, ...String(line).trim().split(" ").map(Number)];
+		};
+		const terminal = await protectedJob(`/usr/bin/python3 -c '
+import os, pty, subprocess, sys
+read, write = os.pipe()
+pid, fd = pty.fork()
+if pid == 0:
+    shell = subprocess.Popen(["bash", "-c", "bash -c \\"sleep 30; :\\"; :"], close_fds=False)
+    job = subprocess.Popen(["sleep", "30"], start_new_session=True, close_fds=False)
+    os.write(write, f"{shell.pid} {job.pid}".encode())
+    os.read(0, 1)
+    job.terminate()
+    job.wait()
+    shell.terminate()
+    shell.wait()
+    os.write(write, b"d")
+    os._exit(0)
+print(pid, os.read(read, 100).decode(), flush=True)
+sys.stdin.read(1)
+os.write(fd,b"\\n")
+os.read(read, 1)
+os.close(fd)
+os.waitpid(pid, 0)
+'`);
+		assert.equal(terminal.length, 4);
+		const bin = join(base, "node_modules/.bin");
+		mkdirSync(bin, { recursive: true });
+		writeFileSync(
+			join(bin, "pi-roam"),
+			`
+const child = require("node:child_process").spawn("sleep", ["30"], {detached:true, stdio:"ignore"});
+console.log(child.pid);
+process.stdin.resume().once("end",()=>child.kill());
+`,
+		);
+		const nested = await protectedJob(`node --require path "${bin}/pi-roam"`);
+		assert.equal(nested.length, 2);
+		// A custom launcher without Pi in its name holds the actual cache directory. A similarly named log above isn't that marker.
+		const marked = await protectedJob(`node -e '
+require("node:fs").openSync(require("node:os").homedir()+"/.cache/ultimate-roam/mac-guard-v2", "r");
+const child = require("node:child_process").spawn("sleep", ["30"], {detached:true, stdio:"ignore"});
+console.log(child.pid);
+process.stdin.resume().once("end",()=>child.kill());
+'`);
+		assert.equal(marked.length, 2);
+		const people = [...terminal, ...nested, ...marked];
+		const alive = (pid: number) =>
+			spawnSync("ps", ["-p", String(pid), "-o", "state="], { encoding: "utf8" })
+				.stdout.trim()
+				.match(/^[^Z]/) !== null;
+		assert.ok([...ours, other, ...people].every(alive));
+		await run();
+		removed();
+		assert.ok(ours.every((pid) => !alive(pid)));
+		assert.ok([other, ...people].every(alive));
+	}
+
 	it("ends what the session left running, detached and deaf to SIGTERM, and no person's terminal or other session's", async (t) => {
+		if (process.platform === "darwin") return macCleanup(t);
 		const pidsOf = (name: string) =>
 			existsSync(join(base, name)) ? readFileSync(join(base, name), "utf8").trim().split("\n").map(Number) : [];
 		const runs = (pid: number) =>

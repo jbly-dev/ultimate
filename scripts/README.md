@@ -259,3 +259,7 @@ ended idle, 1 when it failed, stopped or timed out, 2 when the script itself fai
 | `--detail 2,3,4` | one picture per level of detail of the transcript; sets the owner's level back afterwards |
 
 The owner's sign-in is cached in a file only you can read and used again while the server takes it. After that the script has `pi-roam` make a fresh owner link, which ends the one before. It is never printed.
+
+## Git source for the Mac fork
+
+`roam` is both the development branch and the Git source for Add plugin. No packaging or publishing step is needed. The root manifest lists the full suite with `plugins/` paths. Pi Roam installs production dependencies from the nearer `plugins/package.json`; the scripts and tests in this checkout are not plugins. Keep both plugin lists in sync (`node plugins/boundaries.mjs`).

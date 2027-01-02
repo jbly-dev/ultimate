@@ -13,6 +13,7 @@ import { commandsOf, withArgument, workOf } from "../shared/activity.ts";
 import type { CommandClock } from "../shared/command-clock.ts";
 import { type Trace, traceable, traced, traceOf } from "../shared/command-trace.ts";
 import { type ReadCommand, readCommand } from "../shared/command-words.ts";
+import type { macSession } from "../shared/mac-guard.ts";
 import { crewPlugin } from "./plugin.ts";
 
 /** How long a command without a `timeout` may take, in seconds. */
@@ -42,7 +43,7 @@ const TIMED_OUT = `Command timed out after ${LIMIT} seconds`;
 export type Working = (conversation: ConversationKey) => void;
 
 /** Pi Roam's `bash` with these limits, for every agent of this Pi, helpers and scripts in code mode too. */
-export function commandLimit(working: Working) {
+export function commandLimit(mac: ReturnType<typeof macSession>, working: Working) {
 	return defineExtension({
 		name: crewPlugin.id("command-limit"),
 		wraps: [
@@ -78,7 +79,7 @@ export function commandLimit(working: Working) {
 								return {
 									isError: true,
 									// 124 is what `timeout` exits with.
-									structuredOutput: { output, truncated, exitCode: 124 },
+									structuredOutput: { output, truncated, exitCode: code === "memory_limit" ? 137 : 124 },
 									diagnostics: [{ severity: "error", code, message } as const],
 								};
 							};
@@ -93,7 +94,8 @@ export function commandLimit(working: Working) {
 								read !== undefined && traceable(read)
 									? join(tmpdir(), `ultimate-steps-${randomUUID()}`)
 									: undefined;
-							const run = file === undefined ? command : traced(command, file);
+							const job = api.env?.id === HERE ? await mac?.enter() : undefined;
+							const run = (job?.prefix ?? "") + (file === undefined ? command : traced(command, file));
 							const steps = file === undefined ? undefined : follow(read!, file, clock, api, context);
 							const { context: watching, cancel } = withCancel(context);
 							let hung = false;
@@ -111,11 +113,15 @@ export function commandLimit(working: Working) {
 							try {
 								const ran = {
 									...given,
-									...(file === undefined ? {} : { command: run }),
+									...(file === undefined && !job ? {} : { command: run }),
 									timeout: given.timeout ?? LIMIT,
 								};
-								return await bash.execute(ran, watched, watching);
+								const answer = await bash.execute(ran, watched, watching);
+								const why = job?.leave();
+								return why ? ended(why, "memory_limit") : answer;
 							} catch (error) {
+								const why = job?.leave();
+								if (why && !context.abortSignal?.aborted) return ended(why, "memory_limit");
 								if (hung && context.abortSignal?.aborted !== true) return ended(HUNG, "hung");
 								if (given.timeout !== undefined) throw error;
 								const [before, more] = error instanceof Error ? error.message.split(TIMED_OUT) : [];

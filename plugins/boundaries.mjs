@@ -54,13 +54,13 @@ for (const name of plugins) {
 	if (marked.includes(`"/-/plugin/ultimate.${name}?"`) !== (needs || name === CORE))
 		wrong.push(`${name}: shell/brand.css draws the U beside the core and those that need it, no others`);
 }
-// The repository's own address installs the independent ones alone.
-const alone = JSON.parse(readFileSync(join(root, "../package.json"), "utf8")).chord.plugins.map((path) =>
-	path.replace("plugins/", ""),
-);
-const independent = plugins.filter((name) => name !== CORE && !NEED_CORE.includes(name));
-if (alone.toSorted().join() !== independent.toSorted().join())
-	wrong.push(`package.json at the top: has to list the independent plugins: ${independent.join(", ")}`);
+// The Mac fork exposes the same suite as plugins/; the upstream root exposes only independent plugins.
+const top = JSON.parse(readFileSync(join(root, "../package.json"), "utf8"));
+const listed =
+	top.name === "ultimate-roam-mac" ? plugins : plugins.filter((name) => name !== CORE && !NEED_CORE.includes(name));
+const paths = listed.map((name) => `plugins/${name}`);
+if (top.chord.plugins.toSorted().join() !== paths.toSorted().join())
+	wrong.push(`package.json at the top: has to list ${paths.join(", ")}`);
 for (const from of [...plugins, "shared"])
 	for (const file of readdirSync(join(root, from), { recursive: true })) {
 		if (!/\.tsx?$/.test(file) || file.startsWith("test/")) continue;

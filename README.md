@@ -6,6 +6,24 @@ the repository, checks what comes back, lands it once your checks pass, and reme
 
 **[ultimate.engineer](https://ultimate.engineer/)** shows how it works.
 
+## This Mac fork
+
+In **Settings → Plugins → Add plugin**, paste:
+
+```text
+https://github.com/jbly-dev/ultimate@roam
+```
+
+Review and confirm the full suite. The Pi Roam server needs Git and npm on its PATH. Do not install a second copy alongside existing `ultimate.*` plugins. Updates follow this branch from the Plugins page, not `npx ultimate`.
+
+**Before installing:** this changes the Pi you add it to. Plugins run with your account's permissions. [Setup](plugins/setup/README.md) provides Ultimate Home and, once a model is available, creates an assistant with Admin access across that Pi. Removing the plugin source alone does not revoke that access. If removing, also check the Pi's Share settings and revoke the assistant's Admin role after the plugins are off. A Pi previously disabled with `ultimate undo` retains that choice.
+
+**Automatic Mac watchdog:** after you confirm, Ultimate builds and checks the bundled C helper on the Mac that runs Pi Roam. Apple’s Command Line Tools are required. No manual build or restart is needed on a successful install. On failure check the Pi log; local commands covered by the guard refuse to run. [Limits, cleanup and troubleshooting](plugins/crew/README.md#native-mac-watchdog).
+
+This install does not patch Pi Roam, add a login service, or install the `ultimate` command.
+
+This branch includes the development source, tests and scripts. The installers below are for the upstream release, not this Mac fork.
+
 ## Install
 
 On a Mac or Linux machine with git and curl:
@@ -179,8 +197,8 @@ They work on any Pi Roam, also with the core switched off.
   - GPT-6 Astra, 6.2 Astra and 6.3 Astra under a ChatGPT login have 272,000 tokens of context, not 872,000.
   - The message box takes files of up to 25 MB, and an upload is cut off after 5 minutes.
 - **Landing is an agreement, not a wall.** An agent that runs commands on your machine could write to your branch directly, past the checks.
-- **A command that uses too much memory is ended, not the whole Pi, but only on Linux with systemd.** The commands of one session together may use 40 % of the machine's memory, at least 4 GB; so may each
-  check, setup command and background test. Several at that size at once can still fill the machine. On a Mac there is no limit, nor for a Pi Roam started over SSH or in a container
+- **On Linux with systemd the kernel ends a command that uses too much memory, not the whole Pi.** The commands of one session together may use 40 % of the machine's memory, at least 4 GB; so may each
+  check, setup command and background test. Several at that size at once can still fill the machine. On a Mac this fork’s [automatic native watchdog](plugins/crew/README.md#native-mac-watchdog) offers best-effort protection, not a hard limit. Linux without a systemd user manager has no limit
   ([details](plugins/crew/README.md#memory)).
 - **While you work alone, changes land without asking you.** Once somebody who is no owner has a role, each new one waits for the yes of an owner. You are the owner of the Pi Roam you installed.
 - Pi Roam's page opens only on the machine it runs on, until you set up its remote access for your phone or other computers.
