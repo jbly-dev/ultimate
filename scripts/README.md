@@ -259,3 +259,9 @@ ended idle, 1 when it failed, stopped or timed out, 2 when the script itself fai
 | `--detail 2,3,4` | one picture per level of detail of the transcript; sets the owner's level back afterwards |
 
 The owner's sign-in is cached in a file only you can read and used again while the server takes it. After that the script has `pi-roam` make a fresh owner link, which ends the one before. It is never printed.
+
+## Git source for the Mac fork
+
+`mac-resource-guards-source` is the development checkout. `scripts/git-plugins` prints the Git tree of its committed plugins for the `mac-resource-guards` install branch. Like `npm-package`, it derives the full manifest from `plugins/package.json`; the development repository's own address still installs only the independent set. It neither publishes nor changes any branch.
+
+To refresh the Git package after pushing the source, fetch `origin`, check that the install branch hasn't diverged, and inspect `git diff origin/mac-resource-guards "$(scripts/git-plugins)"`. Make a commit of that tree with `git commit-tree`, parent `origin/mac-resource-guards`, recording the source commit in the message. Test the package on a disposable Pi before pushing that commit to `refs/heads/mac-resource-guards`. Do not force-push.

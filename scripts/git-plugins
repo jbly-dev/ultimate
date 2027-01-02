@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Print a Git tree for Settings > Plugins > Add plugin. Read only committed
+# files; leave the checkout, its independent manifest and all refs alone.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/tree"
+git archive HEAD plugins LICENSE scripts/mac-guard scripts/mac-guard.c | tar -xf - -C "$work/tree"
+git show HEAD:scripts/git-plugins.md > "$work/tree/README.md"
+# As in the npm package, use one install top. Pi Roam installs production
+# dependencies there with lifecycle scripts disabled, not our dev toolchain.
+node - "$work/tree" <<'JS'
+const { readFileSync, writeFileSync, rmSync } = require('node:fs');
+process.chdir(process.argv[2]);
+const { version, type, chord, exports: contracts, engines, peerDependencies, dependencies } =
+	JSON.parse(readFileSync('plugins/package.json', 'utf8'));
+const manifest = {
+	name: 'ultimate-roam-mac', version, type, license: 'MIT', keywords: ['pi-roam-plugin'],
+	description: 'Ultimate for Pi Roam with optional native macOS resource guards.',
+	chord: { plugins: chord.plugins.map(name => `plugins/${name}`) },
+	exports: Object.fromEntries(Object.entries(contracts).map(([key, path]) => [key, path.replace(/^\.\//, './plugins/')])),
+	engines, peerDependencies, dependencies,
+};
+writeFileSync('package.json', JSON.stringify(manifest, null, '\t') + '\n');
+rmSync('plugins/package.json');
+JS
+rm -rf "$work/tree"/plugins/{test,*/test,lint,package-lock.json,tsconfig.json,biome.json,boundaries.mjs,versions.mjs,rules.mjs}
+repo=$(git rev-parse --absolute-git-dir)
+export GIT_INDEX_FILE="$work/index"
+cd "$work/tree"
+git --git-dir="$repo" --work-tree=. add --force --all .
+git --git-dir="$repo" write-tree

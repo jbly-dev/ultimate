@@ -6,6 +6,10 @@ the repository, checks what comes back, lands it once your checks pass, and reme
 
 **[ultimate.engineer](https://ultimate.engineer/)** shows how it works.
 
+## This Mac fork
+
+For the full suite on an existing Pi, use **Settings → Plugins → Add plugin** with `https://github.com/jbly-dev/ultimate@mac-resource-guards`. Read [permissions, removal and the optional Mac watchdog](scripts/git-plugins.md) first. This development branch is `mac-resource-guards-source`; the installers below are for the upstream release.
+
 ## Install
 
 On a Mac or Linux machine with git and curl:
