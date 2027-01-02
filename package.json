@@ -1,21 +1,38 @@
 {
-	"name": "ultimate-roam-independent",
+	"name": "ultimate-roam-mac",
 	"version": "0.1.0",
-	"private": true,
-	"description": "The plugins of Ultimate that need none of the others. The whole of Ultimate is the folder plugins/.",
+	"type": "module",
 	"license": "MIT",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"description": "Ultimate for Pi Roam with optional native macOS resource guards.",
 	"chord": {
 		"plugins": [
+			"plugins/agent",
 			"plugins/aloud",
 			"plugins/ask",
 			"plugins/automations",
+			"plugins/bar",
+			"plugins/branches",
 			"plugins/claude-code",
 			"plugins/context",
+			"plugins/crew",
+			"plugins/functions",
+			"plugins/goals",
+			"plugins/loader",
+			"plugins/move",
 			"plugins/reader",
 			"plugins/recordings",
+			"plugins/setup",
+			"plugins/shell",
 			"plugins/sounds",
+			"plugins/specialists",
 			"plugins/stamp",
+			"plugins/subagents",
 			"plugins/threads",
+			"plugins/transcript",
+			"plugins/unread",
 			"plugins/video"
 		]
 	},
@@ -35,5 +52,8 @@
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"dependencies": {
+		"unbash": "5.1.0"
 	}
 }
